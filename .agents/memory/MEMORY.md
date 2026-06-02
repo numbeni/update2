@@ -1,0 +1,5 @@
+- [Server color gradient support](server-color-gradient.md) — server.color can be a CSS gradient string; use `background:` not `backgroundColor:` everywhere to support both.
+- [Site rename endpoint](site-rename.md) — PATCH /api/sites/:id/rename updates name, url, host; operator+ required; host auto-extracted via `new URL(url).hostname`.
+- [Dashboard accordion state](dashboard-accordion.md) — openServers is `Set<number>` (not `"all"`); empty set = all collapsed (default); sortedServers drives allOpen + toggleAllServers.
+- [All-in-one import/export](all-in-one-io.md) — POST /api/sites/all-in-one-import + GET /api/sites/all-in-one-export; format: "Name | CODE\nurl\nurl\n"; matches server by code first.
+- [Shop fallback check](shop-fallback.md) — Phase 2 and Phase 3 of monitoring engine try site_origin+/shop before confirming down; uses shopFallbackOk() helper in engine.ts.
