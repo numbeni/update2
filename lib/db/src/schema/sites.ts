@@ -59,6 +59,10 @@ export const sitesTable = pgTable("sites", {
   currentlyFineAt: timestamp("currently_fine_at", { withTimezone: true }),
   currentlyFineBy: text("currently_fine_by"),
   currentlyFineUntil: timestamp("currently_fine_until", { withTimezone: true }),
+  // "also /shop" — when enabled, every check automatically tries the /shop path
+  // if the primary URL is unreachable. A successful /shop response overrides the
+  // DOWN status so incidents are not created / are resolved.
+  alsoShop: boolean("also_shop").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

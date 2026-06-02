@@ -205,6 +205,7 @@ async function buildSiteStatus(site: Site, serverMap?: Map<number, { id: number;
     currentlyFine: site.currentlyFine,
     currentlyFineAt: site.currentlyFineAt ? site.currentlyFineAt.toISOString() : null,
     currentlyFineBy: site.currentlyFineBy ?? null,
+    alsoShop: site.alsoShop,
     ...base,
     sslStatus,
     sslDaysRemaining,
@@ -1314,6 +1315,33 @@ router.patch("/sites/:id/unset-currently-fine", requireAuth, async (req, res) =>
     siteId: id,
   });
   res.json({ success: true, siteId: id, currentlyFine: false });
+});
+
+// PATCH /sites/:id/also-shop — toggle per-site /shop fallback override (operator+)
+router.patch("/sites/:id/also-shop", requireAuth, async (req, res) => {
+  const id = Number(req.params["id"]);
+  if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const role = req.user?.role;
+  if (role !== "founder" && role !== "admin" && role !== "operator") {
+    res.status(403).json({ error: "forbidden" }); return;
+  }
+  const { enabled } = req.body as { enabled?: boolean };
+  if (typeof enabled !== "boolean") {
+    res.status(400).json({ error: "enabled (boolean) required" }); return;
+  }
+  const rows = await db.select().from(sitesTable).where(eq(sitesTable.id, id)).limit(1);
+  const site = rows[0];
+  if (!site) { res.status(404).json({ error: "Site not found" }); return; }
+  await db.update(sitesTable).set({ alsoShop: enabled }).where(eq(sitesTable.id, id));
+  logEvent("info", "monitor", `Site also-shop ${enabled ? "enabled" : "disabled"}: ${site.name} by ${req.user?.username}`);
+  void auditFromRequest(req, {
+    action: enabled ? "enable_also_shop" : "disable_also_shop",
+    resource: "site",
+    resourceId: String(id),
+    entityName: site.name,
+    siteId: id,
+  });
+  res.json({ success: true, siteId: id, alsoShop: enabled });
 });
 
 // ---------------------------------------------------------------------------

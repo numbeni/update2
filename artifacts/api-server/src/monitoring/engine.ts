@@ -97,19 +97,69 @@ function buildShopFallbackUrl(siteUrl: string): string {
 }
 
 /**
- * Quick /shop fallback check — used in Phase 2 and Phase 3 to avoid
- * false positives when the home page returns errors but the site is
- * actually operational (e.g. slow home page vs. fast /shop page).
- * Returns true if /shop responds with a non-error status.
+ * Apply /shop fallback override inline — mutates `result` in place when
+ * /shop responds successfully, so that the stored check and ALL downstream
+ * logic (incident streaks, alert engine, SSE) see the correct UP/SLOW status.
+ *
+ * Called from runAndStoreCheck when:
+ *   (a) site.alsoShop === true  → every check, every phase, every path
+ *   (b) options.checkShopFallback === true  → Phase 2 & Phase 3 sweep rechecks
  */
-async function shopFallbackOk(site: Site): Promise<boolean> {
+async function applyShopOverride(
+  site: Site,
+  result: FullCheckResult,
+): Promise<void> {
   const shopUrl = buildShopFallbackUrl(site.url);
-  if (shopUrl === site.url) return false; // same URL, no point
+  if (shopUrl === site.url) return;
+
+  setCurrentTarget(site.id, site.name, "shop_fallback");
+  logEvent("info", "monitor", `${site.name}: homepage DOWN → checking /shop`, {
+    siteId: site.id,
+    details: { shopUrl },
+  });
+  emitConsoleEvent({
+    type: "cycle",
+    level: "info",
+    siteId: site.id,
+    siteName: site.name,
+    message: `homepage DOWN → checking /shop`,
+  });
+
   try {
-    const result = await checkHttp(shopUrl);
-    return result.status === "ok" || result.status === "slow";
+    const shopHttp = await checkHttp(shopUrl);
+    if (shopHttp.status === "ok" || shopHttp.status === "slow") {
+      const overridden: OverallStatus = shopHttp.status === "slow" ? "slow" : "up";
+      logEvent("info", "monitor", `${site.name}: /shop returned ${shopHttp.status} → status overridden to ${overridden.toUpperCase()}`, {
+        siteId: site.id,
+        details: { shopUrl, httpStatus: shopHttp.httpStatus, responseTimeMs: shopHttp.responseTimeMs },
+      });
+      emitConsoleEvent({
+        type: "cycle",
+        level: "info",
+        siteId: site.id,
+        siteName: site.name,
+        message: `/shop override → ${overridden.toUpperCase()}${shopHttp.httpStatus ? ` HTTP ${shopHttp.httpStatus}` : ""}${shopHttp.responseTimeMs != null ? ` ${Math.round(shopHttp.responseTimeMs)}ms` : ""}`,
+      });
+      result.overallStatus = overridden;
+      result.httpStatus = shopHttp.httpStatus;
+      result.responseTimeMs = shopHttp.responseTimeMs;
+      result.errorType = "shop_override";
+      result.errorMessage = `/shop responded ${overridden} — homepage was unreachable`;
+    } else {
+      logEvent("info", "monitor", `${site.name}: /shop also down — confirmed outage`, {
+        siteId: site.id,
+        details: { shopUrl },
+      });
+      emitConsoleEvent({
+        type: "cycle",
+        level: "warn",
+        siteId: site.id,
+        siteName: site.name,
+        message: `/shop also down — confirmed outage`,
+      });
+    }
   } catch {
-    return false;
+    // /shop network failure — keep original down status unchanged
   }
 }
 
@@ -218,7 +268,7 @@ export async function runFullCheck(site: Site): Promise<FullCheckResult> {
   };
 }
 
-export async function runAndStoreCheck(site: Site) {
+export async function runAndStoreCheck(site: Site, options?: { checkShopFallback?: boolean }) {
   // Capture the previous check BEFORE running the new one — used by the alert
   // engine to detect state transitions (UP→DOWN, DOWN→UP, etc.).
   let previousCheck: Check | null = null;
@@ -235,6 +285,16 @@ export async function runAndStoreCheck(site: Site) {
   }
 
   const result = await runFullCheck(site);
+
+  // ── Shop override ────────────────────────────────────────────────────────────
+  // When the homepage is down, attempt /shop before storing so that every
+  // downstream code path (incident streaks, alert engine, SSE broadcast)
+  // receives the correct effective status.
+  // Triggered by: site.alsoShop flag (any call) OR checkShopFallback option
+  // (Phase 2 / Phase 3 sweep rechecks).
+  if (result.overallStatus === "down" && (site.alsoShop || options?.checkShopFallback)) {
+    await applyShopOverride(site, result);
+  }
   const insert: InsertCheck = {
     siteId: site.id,
     overallStatus: result.overallStatus,
@@ -363,7 +423,7 @@ let inFlight = false;
  * Run a single site check with cancel-check support.
  * Returns the check row, or null if the sweep was cancelled.
  */
-async function runSiteWithCancel(site: Site): Promise<{ row: Awaited<ReturnType<typeof runAndStoreCheck>>; cancelled: false } | { cancelled: true }> {
+async function runSiteWithCancel(site: Site, options?: { checkShopFallback?: boolean }): Promise<{ row: Awaited<ReturnType<typeof runAndStoreCheck>>; cancelled: false } | { cancelled: true }> {
   if (isMonitoringPaused() || isSweepCancelRequested()) {
     return { cancelled: true };
   }
@@ -374,7 +434,7 @@ async function runSiteWithCancel(site: Site): Promise<{ row: Awaited<ReturnType<
     siteName: site.name,
     message: `checking ${site.host}`,
   });
-  const row = await runAndStoreCheck(site);
+  const row = await runAndStoreCheck(site, options);
   return { row, cancelled: false };
 }
 
@@ -636,7 +696,9 @@ export async function runMonitoringSweep() {
 
         let secondPassDone = 0;
         for (const site of downAfterFirst) {
-          const result = await runSiteWithCancel(site);
+          // Pass checkShopFallback: true so the /shop override is applied
+          // INSIDE runAndStoreCheck — incident/streak logic gets the correct status.
+          const result = await runSiteWithCancel(site, { checkShopFallback: true });
           if (result.cancelled) { wasCancelled = true; break; }
           checked++;
           secondPassDone++;
@@ -645,20 +707,7 @@ export async function runMonitoringSweep() {
           const cancelled = await handleConnectivityCheck(siteDown, "second_pass");
           if (cancelled) { wasCancelled = true; break; }
           if (result.row.overallStatus === "down") {
-            // /shop fallback — if the alternate path responds OK, treat the site as UP
-            setCurrentTarget(site.id, site.name, "shop_fallback");
-            const shopOk = await shopFallbackOk(site);
-            if (shopOk) {
-              emitConsoleEvent({
-                type: "cycle",
-                level: "info",
-                message: `[${server.code}] /shop fallback OK for ${site.host} — not confirmed down`,
-                siteId: site.id,
-                siteName: site.name,
-              });
-            } else {
-              confirmedDownInServer.push(site);
-            }
+            confirmedDownInServer.push(site);
           }
         }
         if (wasCancelled) break;
@@ -765,7 +814,9 @@ export async function runMonitoringSweep() {
             siteName: site.name,
           });
 
-          const result = await runSiteWithCancel(site);
+          // Pass checkShopFallback: true so /shop override is applied inside
+          // runAndStoreCheck — the stored check reflects the effective status.
+          const result = await runSiteWithCancel(site, { checkShopFallback: true });
           if (result.cancelled) { wasCancelled = true; break; }
           checked++;
           attemptStatuses.push(result.row.overallStatus);
@@ -794,27 +845,14 @@ export async function runMonitoringSweep() {
             siteName: site.name,
           });
         } else {
-          // /shop fallback — try alternate path before marking as confirmed outage
-          setCurrentTarget(site.id, site.name, "shop_fallback");
-          const shopOk = await shopFallbackOk(site);
-          if (shopOk) {
-            emitConsoleEvent({
-              type: "cycle",
-              level: "info",
-              message: `final recheck ${site.host}: /shop OK — treating as UP (home page false positive)`,
-              siteId: site.id,
-              siteName: site.name,
-            });
-          } else {
-            emitConsoleEvent({
-              type: "cycle",
-              level: "error",
-              message: `final recheck ${site.host}: ${downCount}/${total} DOWN — confirmed outage`,
-              siteId: site.id,
-              siteName: site.name,
-            });
-            stillDownIds.push(site.id);
-          }
+          emitConsoleEvent({
+            type: "cycle",
+            level: "error",
+            message: `final recheck ${site.host}: ${downCount}/${total} DOWN — confirmed outage`,
+            siteId: site.id,
+            siteName: site.name,
+          });
+          stillDownIds.push(site.id);
         }
       }
 

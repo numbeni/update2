@@ -44,6 +44,7 @@ import {
   Trash2,
   RefreshCw,
   Eye,
+  ShoppingBag,
   Zap,
   XCircle,
   SkipForward,
@@ -88,6 +89,7 @@ interface SiteRecord {
   openIncidentId: number | null;
   monitoringPaused: boolean;
   currentlyFine: boolean;
+  alsoShop: boolean;
   enabled: boolean;
   consecutiveFailures: number;
   consecutiveSuccesses: number;
@@ -567,6 +569,22 @@ function SiteContextMenu({
     }
   }
 
+  async function handleAlsoShop(enabled: boolean) {
+    try {
+      const r = await fetch(`/api/sites/${site.id}/also-shop`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!r.ok) throw new Error();
+      toast({ title: enabled ? t("dash.alsoShopEnableSuccess") : t("dash.alsoShopDisableSuccess") });
+      onRefetch();
+    } catch {
+      toast({ title: t("dash.alsoShopError"), variant: "destructive" });
+    }
+  }
+
   async function handleDelete() {
     try {
       const r = await fetch(`/api/sites/${site.id}`, { method: "DELETE", credentials: "include" });
@@ -653,6 +671,18 @@ function SiteContextMenu({
           </>
         )}
         <ContextMenuSeparator />
+        {site.alsoShop ? (
+          <ContextMenuItem onClick={() => handleAlsoShop(false)}>
+            <ShoppingBag className="h-3.5 w-3.5 mr-2 flex-shrink-0 text-amber-400" />
+            {t("ctx.site.disableAlsoShop")}
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onClick={() => handleAlsoShop(true)}>
+            <ShoppingBag className="h-3.5 w-3.5 mr-2 flex-shrink-0 text-amber-400" />
+            {t("ctx.site.enableAlsoShop")}
+          </ContextMenuItem>
+        )}
+        <ContextMenuSeparator />
         <ContextMenuItem onClick={handleCopyUrl}>
           <Copy className="h-3.5 w-3.5 mr-2 flex-shrink-0" />
           {t("ctx.site.copyUrl")}
@@ -708,6 +738,9 @@ function CompactSiteCard({ site, onRefetch, t }: { site: SiteRecord; onRefetch: 
             )}
             {!site.currentlyFine && site.monitoringPaused && (
               <Pause className="h-2.5 w-2.5 text-yellow-400 flex-shrink-0 ml-auto" />
+            )}
+            {!site.currentlyFine && !site.monitoringPaused && site.alsoShop && (
+              <ShoppingBag className="h-2.5 w-2.5 text-amber-400 flex-shrink-0 ml-auto" />
             )}
           </div>
           <div className="flex items-center justify-between gap-1 pl-3.5">
@@ -1691,6 +1724,11 @@ function ListView({
                           {site.monitoringPaused && (
                             <Badge variant="outline" className="text-[9px] h-4 px-1 text-yellow-400 border-yellow-500/30">
                               {t("dash.sitePausedLabel")}
+                            </Badge>
+                          )}
+                          {site.alsoShop && (
+                            <Badge variant="outline" className="text-[9px] h-4 px-1 text-amber-400 border-amber-500/30">
+                              {t("dash.alsoShopLabel")}
                             </Badge>
                           )}
                           {site.openIncidentId && (

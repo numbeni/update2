@@ -1247,6 +1247,14 @@ const en: Dict = {
   // Sites — paused label
   "dash.sitePausedLabel": "Paused",
 
+  // Dashboard — also /shop per-site fallback toggle
+  "dash.alsoShopLabel": "also /shop",
+  "dash.alsoShopEnableSuccess": "also /shop enabled",
+  "dash.alsoShopDisableSuccess": "also /shop disabled",
+  "dash.alsoShopError": "Could not toggle also /shop",
+  "ctx.site.enableAlsoShop": "Enable also /shop",
+  "ctx.site.disableAlsoShop": "Disable also /shop",
+
   // Critical Summary Popup (post-login)
   "critical.title": "Critical Events — Last Hour",
   "critical.subtitle": "These events occurred while you were away.",
@@ -2634,6 +2642,15 @@ const fa: Dict = {
   "queue.runNextCycleError": "خطا در اجرای چرخه",
   "queue.runCurrentCycle": "اجرا کن",
   "dash.sitePausedLabel": "متوقف",
+
+  // Dashboard — also /shop per-site fallback toggle (FA)
+  "dash.alsoShopLabel": "also /shop",
+  "dash.alsoShopEnableSuccess": "also /shop فعال شد",
+  "dash.alsoShopDisableSuccess": "also /shop غیرفعال شد",
+  "dash.alsoShopError": "تغییر also /shop ناموفق بود",
+  "ctx.site.enableAlsoShop": "فعال‌سازی also /shop",
+  "ctx.site.disableAlsoShop": "غیرفعال‌سازی also /shop",
+
   "nav.profile": "پروفایل",
   "nav.users": "کاربران",
   "nav.auditLog": "لاگ حسابرسی",
