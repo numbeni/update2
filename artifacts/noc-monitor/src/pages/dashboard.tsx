@@ -1055,6 +1055,9 @@ function CriticalBanner({
                     )}>
                       {site.name}
                     </span>
+                    {site.alsoShop && !isCurrentlyChecking && (
+                      <ShoppingBag className="h-2.5 w-2.5 text-amber-400 flex-shrink-0" />
+                    )}
                     {site.monitoringPaused && !isCurrentlyChecking && (
                       <span className="text-[9px] text-yellow-500/70 ml-auto flex-shrink-0">{t("dash.sitePausedLabel")}</span>
                     )}
@@ -1407,11 +1410,11 @@ function CompactView({
     <div
       ref={containerRef}
       className={cn(
-        "space-y-4",
-        isFullscreen && "bg-background p-6 overflow-auto",
+        "space-y-3",
+        isFullscreen && "bg-background p-4 overflow-auto",
       )}
     >
-      <div className="flex justify-end mb-1">
+      <div className="flex justify-end">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={toggleFullscreen}>
@@ -1421,64 +1424,108 @@ function CompactView({
           <TooltipContent>{isFullscreen ? t("dash.compactExitFullscreen") : t("dash.compactFullscreen")}</TooltipContent>
         </Tooltip>
       </div>
-      {servers.map((server) => {
-        const serverSites = sitesByServer.get(server.id) ?? [];
-        if (serverSites.length === 0) return null;
-        return (
-          <div key={server.id}>
-            <div
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-white text-xs font-bold mb-2"
-              style={{ background: server.color }}
-            >
-              {server.code} {server.name}
+      <div
+        className="grid gap-2"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}
+      >
+        {servers.map((server) => {
+          const serverSites = sitesByServer.get(server.id) ?? [];
+          if (serverSites.length === 0) return null;
+          const sorted = [...serverSites].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+          );
+          return (
+            <div key={server.id} className="flex flex-col rounded-lg border border-border overflow-hidden">
+              <div
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-white text-xs font-bold"
+                style={{ background: server.color }}
+              >
+                <span className="flex-shrink-0">{server.code}</span>
+                <span className="opacity-90 font-normal truncate">{server.name}</span>
+                <span className="ml-auto opacity-70 text-[10px] flex-shrink-0">({sorted.length})</span>
+              </div>
+              <div className="flex flex-col divide-y divide-border/30 bg-card">
+                {sorted.map((site) => {
+                  const effectiveStatus = site.currentlyFine ? "currently_fine" : site.overallStatus;
+                  return (
+                    <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
+                      <Link href={`/sites/${site.id}`}>
+                        <div
+                          className={cn(
+                            "flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none hover:bg-muted/40 transition-colors",
+                            site.monitoringPaused ? "opacity-60" : "",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full flex-shrink-0",
+                              site.monitoringPaused ? "bg-yellow-400" : statusDotClass(effectiveStatus),
+                            )}
+                          />
+                          <span className="text-xs truncate flex-1 leading-tight">{extractCompactLabel(site, sites)}</span>
+                          {site.currentlyFine && (
+                            <CheckCircle2 className="h-2.5 w-2.5 text-teal-400 flex-shrink-0" />
+                          )}
+                          {!site.currentlyFine && site.alsoShop && (
+                            <ShoppingBag className="h-2.5 w-2.5 text-amber-400 flex-shrink-0" />
+                          )}
+                          {site.monitoringPaused && (
+                            <Pause className="h-2.5 w-2.5 text-yellow-400 flex-shrink-0" />
+                          )}
+                        </div>
+                      </Link>
+                    </SiteContextMenu>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {serverSites.map((site) => (
-                <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
-                  <Link href={`/sites/${site.id}`}>
-                    <div
-                      className={cn(
-                        "px-2.5 py-1.5 rounded text-white text-xs font-medium cursor-pointer transition-colors truncate max-w-[160px] select-none",
-                        statusTileClass(site.overallStatus),
-                        site.monitoringPaused ? "opacity-60" : "",
-                      )}
-                      title={site.name}
-                    >
-                      {site.monitoringPaused && <Pause className="h-2.5 w-2.5 inline mr-1" />}
-                      {extractCompactLabel(site, sites)}
-                    </div>
-                  </Link>
-                </SiteContextMenu>
-              ))}
+          );
+        })}
+        {/* Unassigned column */}
+        {(sitesByServer.get(null) ?? []).length > 0 && (
+          <div className="flex flex-col rounded-lg border border-amber-500/30 overflow-hidden">
+            <div className="px-2.5 py-1.5 bg-amber-900/30 text-amber-300 text-xs font-bold">
+              {t("servers.unassignedTitle")}
+            </div>
+            <div className="flex flex-col divide-y divide-border/30 bg-card">
+              {(sitesByServer.get(null) ?? [])
+                .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+                .map((site) => {
+                  const effectiveStatus = site.currentlyFine ? "currently_fine" : site.overallStatus;
+                  return (
+                    <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
+                      <Link href={`/sites/${site.id}`}>
+                        <div
+                          className={cn(
+                            "flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none hover:bg-muted/40 transition-colors",
+                            site.monitoringPaused ? "opacity-60" : "",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full flex-shrink-0",
+                              site.monitoringPaused ? "bg-yellow-400" : statusDotClass(effectiveStatus),
+                            )}
+                          />
+                          <span className="text-xs truncate flex-1 leading-tight">{extractCompactLabel(site, sites)}</span>
+                          {site.currentlyFine && (
+                            <CheckCircle2 className="h-2.5 w-2.5 text-teal-400 flex-shrink-0" />
+                          )}
+                          {!site.currentlyFine && site.alsoShop && (
+                            <ShoppingBag className="h-2.5 w-2.5 text-amber-400 flex-shrink-0" />
+                          )}
+                          {site.monitoringPaused && (
+                            <Pause className="h-2.5 w-2.5 text-yellow-400 flex-shrink-0" />
+                          )}
+                        </div>
+                      </Link>
+                    </SiteContextMenu>
+                  );
+                })}
             </div>
           </div>
-        );
-      })}
-      {/* Unassigned */}
-      {(sitesByServer.get(null) ?? []).length > 0 && (
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-bold mb-2">
-            {t("servers.unassignedTitle")}
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {(sitesByServer.get(null) ?? []).map((site) => (
-              <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
-                <Link href={`/sites/${site.id}`}>
-                  <div
-                    className={cn(
-                      "px-2.5 py-1.5 rounded text-white text-xs font-medium cursor-pointer transition-colors truncate max-w-[160px] select-none",
-                      statusTileClass(site.overallStatus),
-                    )}
-                    title={site.name}
-                  >
-                    {extractCompactLabel(site, sites)}
-                  </div>
-                </Link>
-              </SiteContextMenu>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -1486,16 +1533,29 @@ function CompactView({
 // ── List View ─────────────────────────────────────────────────────────────────
 function ListView({
   sites,
+  servers,
   onRefetch,
   t,
 }: {
   sites: SiteRecord[];
+  servers: ServerRecord[];
   onRefetch: () => void;
   t: (k: string) => string;
 }) {
   const { toast } = useToast();
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkLoading, setBulkLoading] = useState<string | null>(null);
+
+  const sitesByServer = useMemo(() => {
+    const map = new Map<number | null, SiteRecord[]>();
+    for (const s of sites) {
+      const key = s.serverId ?? null;
+      const arr = map.get(key) ?? [];
+      arr.push(s);
+      map.set(key, arr);
+    }
+    return map;
+  }, [sites]);
 
   const allSelected = sites.length > 0 && selectedIds.size === sites.length;
   const someSelected = selectedIds.size > 0;
@@ -1688,103 +1748,240 @@ function ListView({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sites.map((site) => {
-              const reason = shortFailureReason(site, t);
-              const isSelected = selectedIds.has(site.id);
+            {servers.map((server) => {
+              const serverSites = sitesByServer.get(server.id) ?? [];
+              if (serverSites.length === 0) return null;
+              const sorted = [...serverSites].sort((a, b) =>
+                a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+              );
               return (
-                <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
-                  <TableRow
-                    className={cn(
-                      "group cursor-default",
-                      isSelected ? "bg-primary/5" : "",
-                      site.monitoringPaused ? "opacity-70" : "",
-                    )}
-                  >
-                    <TableCell className="pl-3" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={() => toggleSelect(site.id)}
-                        aria-label={site.name}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={cn(
-                          "inline-block h-2.5 w-2.5 rounded-full",
-                          site.monitoringPaused ? "bg-yellow-400" : statusDotClass(site.overallStatus),
-                        )}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <Link href={`/sites/${site.id}`}>
-                            <span className="font-medium text-sm hover:underline cursor-pointer">{site.name}</span>
-                          </Link>
-                          {site.monitoringPaused && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1 text-yellow-400 border-yellow-500/30">
-                              {t("dash.sitePausedLabel")}
-                            </Badge>
-                          )}
-                          {site.alsoShop && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1 text-amber-400 border-amber-500/30">
-                              {t("dash.alsoShopLabel")}
-                            </Badge>
-                          )}
-                          {site.openIncidentId && (
-                            <Badge variant="destructive" className="text-[9px] h-4 px-1">
-                              {t("dash.openIncidentsBadge").replace("{count}", "1")}
-                            </Badge>
-                          )}
-                        </div>
-                        <span className="text-xs text-muted-foreground md:hidden" dir="ltr">{site.host}</span>
-                        {reason && <span className="text-[10px] text-orange-400/80 lg:hidden mt-0.5">{reason}</span>}
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground" dir="ltr">
-                      {site.host}
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      {site.serverCode ? (
+                <React.Fragment key={server.id}>
+                  <TableRow className="bg-muted/20 hover:bg-muted/20">
+                    <TableCell colSpan={9} className="py-1.5 px-3">
+                      <div className="flex items-center gap-1.5">
                         <span
                           className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded text-white"
-                          style={{ background: extractPrimaryColor(site.serverColor ?? "#666") }}
+                          style={{ background: extractPrimaryColor(server.color ?? "#666") }}
                         >
-                          {site.serverCode}
+                          {server.code}
                         </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground/50">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell max-w-[200px]">
-                      {reason ? (
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <span className="text-xs text-orange-400/80 truncate block max-w-[180px]">{reason}</span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="max-w-xs text-xs">{site.errorMessage ?? reason}</p>
-                          </TooltipContent>
-                        </Tooltip>
-                      ) : (
-                        <span className="text-xs text-muted-foreground/30">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs">
-                      {fmtMs(site.responseTimeMs)}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell text-right text-xs">
-                      {site.uptime24h.toFixed(1)}%
-                    </TableCell>
-                    <TableCell>
-                      <Link href={`/sites/${site.id}`}>
-                        <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                      </Link>
+                        <span className="text-xs font-semibold text-muted-foreground">{server.name}</span>
+                        <span className="text-[10px] text-muted-foreground/40 ml-1">({sorted.length})</span>
+                      </div>
                     </TableCell>
                   </TableRow>
-                </SiteContextMenu>
+                  {sorted.map((site) => {
+                    const reason = shortFailureReason(site, t);
+                    const isSelected = selectedIds.has(site.id);
+                    return (
+                      <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
+                        <TableRow
+                          className={cn(
+                            "group cursor-default",
+                            isSelected ? "bg-primary/5" : "",
+                            site.monitoringPaused ? "opacity-70" : "",
+                          )}
+                        >
+                          <TableCell className="pl-3" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleSelect(site.id)}
+                              aria-label={site.name}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <span
+                              className={cn(
+                                "inline-block h-2.5 w-2.5 rounded-full",
+                                site.monitoringPaused ? "bg-yellow-400" : statusDotClass(site.overallStatus),
+                              )}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <div className="flex items-center gap-1.5">
+                                <Link href={`/sites/${site.id}`}>
+                                  <span className="font-medium text-sm hover:underline cursor-pointer">{site.name}</span>
+                                </Link>
+                                {site.monitoringPaused && (
+                                  <Badge variant="outline" className="text-[9px] h-4 px-1 text-yellow-400 border-yellow-500/30">
+                                    {t("dash.sitePausedLabel")}
+                                  </Badge>
+                                )}
+                                {site.alsoShop && (
+                                  <Badge variant="outline" className="text-[9px] h-4 px-1 text-amber-400 border-amber-500/30">
+                                    {t("dash.alsoShopLabel")}
+                                  </Badge>
+                                )}
+                                {site.openIncidentId && (
+                                  <Badge variant="destructive" className="text-[9px] h-4 px-1">
+                                    {t("dash.openIncidentsBadge").replace("{count}", "1")}
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="text-xs text-muted-foreground md:hidden" dir="ltr">{site.host}</span>
+                              {reason && <span className="text-[10px] text-orange-400/80 lg:hidden mt-0.5">{reason}</span>}
+                            </div>
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell text-sm text-muted-foreground" dir="ltr">
+                            {site.host}
+                          </TableCell>
+                          <TableCell className="hidden sm:table-cell">
+                            {site.serverCode ? (
+                              <span
+                                className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded text-white"
+                                style={{ background: extractPrimaryColor(site.serverColor ?? "#666") }}
+                              >
+                                {site.serverCode}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground/50">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden lg:table-cell max-w-[200px]">
+                            {reason ? (
+                              <Tooltip>
+                                <TooltipTrigger>
+                                  <span className="text-xs text-orange-400/80 truncate block max-w-[180px]">{reason}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p className="max-w-xs text-xs">{site.errorMessage ?? reason}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <span className="text-xs text-muted-foreground/30">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {fmtMs(site.responseTimeMs)}
+                          </TableCell>
+                          <TableCell className="hidden lg:table-cell text-right text-xs">
+                            {site.uptime24h.toFixed(1)}%
+                          </TableCell>
+                          <TableCell>
+                            <Link href={`/sites/${site.id}`}>
+                              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </Link>
+                          </TableCell>
+                        </TableRow>
+                      </SiteContextMenu>
+                    );
+                  })}
+                </React.Fragment>
               );
             })}
+            {/* Unassigned sites group */}
+            {(sitesByServer.get(null) ?? []).length > 0 && (
+              <React.Fragment>
+                <TableRow className="bg-amber-950/20 hover:bg-amber-950/20">
+                  <TableCell colSpan={9} className="py-1.5 px-3">
+                    <div className="flex items-center gap-1.5">
+                      <AlertTriangle className="h-3 w-3 text-amber-500" />
+                      <span className="text-xs font-semibold text-amber-400/80">{t("servers.unassignedTitle")}</span>
+                    </div>
+                  </TableCell>
+                </TableRow>
+                {(sitesByServer.get(null) ?? [])
+                  .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+                  .map((site) => {
+                    const reason = shortFailureReason(site, t);
+                    const isSelected = selectedIds.has(site.id);
+                    return (
+                      <SiteContextMenu key={site.id} site={site} onRefetch={onRefetch} t={t}>
+                        <TableRow
+                          className={cn(
+                            "group cursor-default",
+                            isSelected ? "bg-primary/5" : "",
+                            site.monitoringPaused ? "opacity-70" : "",
+                          )}
+                        >
+                          <TableCell className="pl-3" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleSelect(site.id)}
+                              aria-label={site.name}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <span
+                              className={cn(
+                                "inline-block h-2.5 w-2.5 rounded-full",
+                                site.monitoringPaused ? "bg-yellow-400" : statusDotClass(site.overallStatus),
+                              )}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <div className="flex items-center gap-1.5">
+                                <Link href={`/sites/${site.id}`}>
+                                  <span className="font-medium text-sm hover:underline cursor-pointer">{site.name}</span>
+                                </Link>
+                                {site.monitoringPaused && (
+                                  <Badge variant="outline" className="text-[9px] h-4 px-1 text-yellow-400 border-yellow-500/30">
+                                    {t("dash.sitePausedLabel")}
+                                  </Badge>
+                                )}
+                                {site.alsoShop && (
+                                  <Badge variant="outline" className="text-[9px] h-4 px-1 text-amber-400 border-amber-500/30">
+                                    {t("dash.alsoShopLabel")}
+                                  </Badge>
+                                )}
+                                {site.openIncidentId && (
+                                  <Badge variant="destructive" className="text-[9px] h-4 px-1">
+                                    {t("dash.openIncidentsBadge").replace("{count}", "1")}
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="text-xs text-muted-foreground md:hidden" dir="ltr">{site.host}</span>
+                              {reason && <span className="text-[10px] text-orange-400/80 lg:hidden mt-0.5">{reason}</span>}
+                            </div>
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell text-sm text-muted-foreground" dir="ltr">
+                            {site.host}
+                          </TableCell>
+                          <TableCell className="hidden sm:table-cell">
+                            {site.serverCode ? (
+                              <span
+                                className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded text-white"
+                                style={{ background: extractPrimaryColor(site.serverColor ?? "#666") }}
+                              >
+                                {site.serverCode}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground/50">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden lg:table-cell max-w-[200px]">
+                            {reason ? (
+                              <Tooltip>
+                                <TooltipTrigger>
+                                  <span className="text-xs text-orange-400/80 truncate block max-w-[180px]">{reason}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p className="max-w-xs text-xs">{site.errorMessage ?? reason}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <span className="text-xs text-muted-foreground/30">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {fmtMs(site.responseTimeMs)}
+                          </TableCell>
+                          <TableCell className="hidden lg:table-cell text-right text-xs">
+                            {site.uptime24h.toFixed(1)}%
+                          </TableCell>
+                          <TableCell>
+                            <Link href={`/sites/${site.id}`}>
+                              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </Link>
+                          </TableCell>
+                        </TableRow>
+                      </SiteContextMenu>
+                    );
+                  })}
+              </React.Fragment>
+            )}
           </TableBody>
         </Table>
       </div>
@@ -2478,7 +2675,7 @@ export default function Dashboard() {
 
           {/* List view */}
           {!sitesLoading && sites.length > 0 && view === "list" && (
-            <ListView sites={sites} onRefetch={onRefetch} t={t} />
+            <ListView sites={sites} servers={sortedServers} onRefetch={onRefetch} t={t} />
           )}
         </div>
 
